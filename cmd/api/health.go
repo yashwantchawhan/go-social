@@ -1,7 +1,17 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+)
 
 func (app *application) healthCheckHandler(w http.ResponseWriter, r *http.Request) {
-	w.Write([]byte("Welcome Health Check"))
+
+	data := map[string]string{
+		"status":  "ok",
+		"env":     app.config.env,
+		"version": version,
+	}
+	if error := writeJSON(w, http.StatusOK, data); error != nil {
+		writeJSONError(w, http.StatusInternalServerError, error.Error())
+	}
 }

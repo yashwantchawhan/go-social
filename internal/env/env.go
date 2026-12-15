@@ -6,12 +6,13 @@ import (
 )
 
 func GetString(key, fallback string) string {
-	val, ok := os.LookupEnv(key)
+	value, exists := os.LookupEnv(key)
 
-	if !ok {
+	if !exists {
 		return fallback
 	}
-	return val
+
+	return value
 }
 
 func GetInt(key string, fallback int) int {
