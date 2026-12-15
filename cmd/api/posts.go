@@ -1,15 +1,27 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"go-practice-social/internal/store"
 	"log"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+)
+
+// Initialize a reusable validator instance
+var Validate = validator.New(
+	validator.WithRequiredStructEnabled(),
 )
 
 type CreatePostPayload struct {
-	Title   string   `json:"title"`
-	Content string   `json:"content"`
-	Tags    []string `json:"tags"`
+	Title   string   `json:"title" validate:"required,max=100"`
+	Content string   `json:"content" validate:"required,max=1000"`
+	Tags    []string `json:"tags" validate:"max=5,dive,required,max=30"`
 }
 
 func (app *application) createPostHandler(
@@ -18,32 +30,91 @@ func (app *application) createPostHandler(
 ) {
 	var payload CreatePostPayload
 
+	// Step 1: Decode JSON
 	if err := readJSON(w, r, &payload); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		app.badRequestResponse(w, r, err)
 		return
 	}
 
+	// Step 2: Normalize input
+	payload.Title = strings.TrimSpace(payload.Title)
+	payload.Content = strings.TrimSpace(payload.Content)
+
+	for i := range payload.Tags {
+		payload.Tags[i] = strings.TrimSpace(payload.Tags[i])
+	}
+
+	// Step 3: Validate payload
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+
+	// Step 4: Initialize optional tags
 	if payload.Tags == nil {
 		payload.Tags = []string{}
 	}
 
+	// Step 5: Map payload to database model
 	post := &store.Post{
 		Title:   payload.Title,
 		Content: payload.Content,
 		Tags:    payload.Tags,
-		UserID:  1,
+
+		// TODO: Replace after authentication
+		UserID: 1,
 	}
 
 	ctx := r.Context()
 
+	// Step 6: Save post to database
 	if err := app.store.Posts.Create(ctx, post); err != nil {
-		log.Printf("failed to create post: %v", err)
-		writeJSONError(w, http.StatusInternalServerError,
-			"failed to create post")
+		app.internalServerError(w, r, err)
 		return
 	}
 
+	// Step 7: Return response
 	if err := writeJSON(w, http.StatusCreated, post); err != nil {
+		log.Printf("failed to write response: %v", err)
+	}
+}
+
+func (app *application) getPostHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	// Step 1: Extract post ID
+	idParam := chi.URLParam(r, "postID")
+
+	id, err := strconv.ParseInt(idParam, 10, 64)
+
+	// Step 2: Validate post ID
+	if err != nil || id <= 0 {
+		app.badRequestResponse(
+			w, r, errors.New("invalid post ID"),
+		)
+		return
+	}
+
+	ctx := r.Context()
+
+	// Step 3: Fetch post from database
+	post, err := app.store.Posts.GetByID(ctx, id)
+
+	// Step 4: Handle errors
+	if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			app.notFoundResponse(w, r, err)
+
+		default:
+			app.internalServerError(w, r, err)
+		}
+		return
+	}
+
+	// Step 5: Return response
+	if err := writeJSON(w, http.StatusOK, post); err != nil {
 		log.Printf("failed to write response: %v", err)
 	}
 }
