@@ -83,12 +83,10 @@ func (app *application) getPostHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	// Step 1: Extract post ID
 	idParam := chi.URLParam(r, "postID")
 
 	id, err := strconv.ParseInt(idParam, 10, 64)
 
-	// Step 2: Validate post ID
 	if err != nil || id <= 0 {
 		app.badRequestResponse(
 			w, r, errors.New("invalid post ID"),
@@ -98,10 +96,9 @@ func (app *application) getPostHandler(
 
 	ctx := r.Context()
 
-	// Step 3: Fetch post from database
+	// Step 1: Fetch post.
 	post, err := app.store.Posts.GetByID(ctx, id)
 
-	// Step 4: Handle errors
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -113,7 +110,18 @@ func (app *application) getPostHandler(
 		return
 	}
 
-	// Step 5: Return response
+	// Step 2: Fetch comments for this post.
+	comments, err := app.store.Comments.GetByPostID(ctx, id)
+
+	if err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	// Step 3: Attach comments to the post.
+	post.Comments = comments
+
+	// Step 4: Return response.
 	if err := writeJSON(w, http.StatusOK, post); err != nil {
 		log.Printf("failed to write response: %v", err)
 	}
