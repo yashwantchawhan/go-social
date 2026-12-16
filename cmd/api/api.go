@@ -28,6 +28,12 @@ type dbConfig struct {
 	maxIdleTime  string
 }
 
+type UpdatePostPayload struct {
+	Title   *string   `json:"title" validate:"omitempty,min=1,max=100"`
+	Content *string   `json:"content" validate:"omitempty,min=1,max=1000"`
+	Tags    *[]string `json:"tags" validate:"omitempty,max=10,dive,required,max=30"`
+}
+
 func (app *application) mount() *chi.Mux {
 
 	r := chi.NewRouter()
@@ -43,7 +49,11 @@ func (app *application) mount() *chi.Mux {
 		r.Route("/posts", func(r chi.Router) {
 			r.Post("/", app.createPostHandler)
 
-			r.Get("/{postID}", app.getPostHandler)
+			r.Route("/{postID}", func(r chi.Router) {
+				r.Get("/", app.getPostHandler)
+				r.Delete("/", app.deletePostHandler)
+				r.Patch("/", app.updatePostHandler)
+			})
 		})
 	})
 	return r

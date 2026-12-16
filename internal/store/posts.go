@@ -70,3 +70,64 @@ func (s *PostStore) GetByID(
 
 	return &post, nil
 }
+
+func (s *PostStore) Delete(
+	ctx context.Context,
+	id int64,
+) error {
+
+	query := `
+        DELETE FROM posts
+        WHERE id = $1
+    `
+
+	result, err := s.db.ExecContext(ctx, query, id)
+
+	if err != nil {
+		return err
+	}
+
+	rows, err := result.RowsAffected()
+
+	if err != nil {
+		return err
+	}
+
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+
+	return nil
+}
+
+func (s *PostStore) Update(
+	ctx context.Context,
+	post *Post,
+) error {
+
+	query := `
+        UPDATE posts
+        SET
+            title = $1,
+            content = $2,
+            tags = $3,
+            updated_at = NOW()
+        WHERE id = $4
+        RETURNING updated_at
+    `
+
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		post.Title,
+		post.Content,
+		pq.Array(post.Tags),
+		post.ID,
+	).Scan(&post.UpdatedAt)
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
