@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/lib/pq"
 )
@@ -20,7 +21,10 @@ type Post struct {
 	CreatedAt string    `json:"created_at"`
 	UpdatedAt string    `json:"updated_at"`
 	Comments  []Comment `json:"comments"`
+	Version   int       `json:"version"`
 }
+
+var ErrConflict = errors.New("resource version conflict")
 
 func (s *PostStore) Create(ctx context.Context, post *Post) error {
 	query := `INSERT INTO posts (content, title, user_id, tags)
@@ -46,11 +50,11 @@ func (s *PostStore) GetByID(
 ) (*Post, error) {
 
 	query := `
-        SELECT id, content, title, user_id,
-               tags, created_at, updated_at
-        FROM posts
-        WHERE id = $1
-    `
+		SELECT id, content, title, user_id,
+		       tags, created_at, updated_at, version
+		FROM posts
+		WHERE id = $1
+	`
 
 	var post Post
 
@@ -62,6 +66,7 @@ func (s *PostStore) GetByID(
 		pq.Array(&post.Tags),
 		&post.CreatedAt,
 		&post.UpdatedAt,
+		&post.Version,
 	)
 
 	if err != nil {
@@ -106,15 +111,16 @@ func (s *PostStore) Update(
 ) error {
 
 	query := `
-        UPDATE posts
-        SET
-            title = $1,
-            content = $2,
-            tags = $3,
-            updated_at = NOW()
-        WHERE id = $4
-        RETURNING updated_at
-    `
+		UPDATE posts
+		SET title = $1,
+		    content = $2,
+		    tags = $3,
+		    updated_at = NOW(),
+		    version = version + 1
+		WHERE id = $4
+		  AND version = $5
+		RETURNING version, updated_at
+	`
 
 	err := s.db.QueryRowContext(
 		ctx,
@@ -123,9 +129,17 @@ func (s *PostStore) Update(
 		post.Content,
 		pq.Array(post.Tags),
 		post.ID,
-	).Scan(&post.UpdatedAt)
+		post.Version,
+	).Scan(
+		&post.Version,
+		&post.UpdatedAt,
+	)
 
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrConflict
+		}
+
 		return err
 	}
 

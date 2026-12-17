@@ -250,10 +250,12 @@ func (app *application) updatePostHandler(
 	if payload.Tags != nil {
 		post.Tags = *payload.Tags
 	}
-
-	// Step 8: Update database.
+	// Step 8: Update database with optimistic locking.
 	if err := app.store.Posts.Update(ctx, post); err != nil {
 		switch {
+		case errors.Is(err, store.ErrConflict):
+			app.conflictResponse(w, r, err)
+
 		case errors.Is(err, sql.ErrNoRows):
 			app.notFoundResponse(w, r, err)
 

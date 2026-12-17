@@ -55,3 +55,17 @@ func (app *application) notFoundResponse(
 		"resource not found",
 	)
 }
+
+func (app *application) conflictResponse(
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+) {
+	if writeErr := writeJSONError(
+		w,
+		http.StatusConflict,
+		err.Error(),
+	); writeErr != nil {
+		log.Printf("failed to write response: %v", writeErr)
+	}
+}
