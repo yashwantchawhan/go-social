@@ -34,3 +34,40 @@ func (s *UserStore) Create(ctx context.Context, user *User) error {
 
 	return nil
 }
+
+func (s *UserStore) GetByID(
+	ctx context.Context,
+	userID int64,
+) (*User, error) {
+
+	ctx, cancel := context.WithTimeout(
+		ctx,
+		QueryTimeoutDuration,
+	)
+	defer cancel()
+
+	query := `
+		SELECT id, username, email, created_at
+		FROM users
+		WHERE id = $1
+	`
+
+	var user User
+
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		userID,
+	).Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.CreatedAt,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &user, nil
+}
