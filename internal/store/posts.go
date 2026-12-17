@@ -194,33 +194,42 @@ func (s *PostStore) Update(
 func (s *PostStore) GetUserFeed(
 	ctx context.Context,
 	userID int64,
+	fq PaginatedFeedQuery,
 ) ([]PostWithMetadata, error) {
 
+	// Whitelist sort direction
+	sort := "DESC"
+
+	if fq.Sort == "asc" {
+		sort = "ASC"
+	}
+
 	query := `
-        SELECT
-            p.id,
-            p.user_id,
-            p.title,
-            p.content,
-            p.created_at,
-            p.version,
-            p.tags,
-            u.username,
-            COUNT(c.id) AS comments_count
-        FROM posts p
-        JOIN users u ON u.id = p.user_id
-        LEFT JOIN comments c ON c.post_id = p.id
-        WHERE p.user_id = $1
-        OR EXISTS (
-            SELECT 1
-            FROM followers f
-            WHERE f.follower_id = $1
-              AND f.user_id = p.user_id
-        )
-        GROUP BY p.id, u.username
-        ORDER BY p.created_at DESC, p.id DESC
-        LIMIT 20
-    `
+		SELECT
+			p.id,
+			p.user_id,
+			p.title,
+			p.content,
+			p.created_at,
+			p.version,
+			p.tags,
+			u.username,
+			COUNT(c.id) AS comments_count
+		FROM posts p
+		LEFT JOIN comments c ON c.post_id = p.id
+		JOIN users u ON p.user_id = u.id
+		WHERE p.user_id = $1
+			OR EXISTS (
+				SELECT 1
+				FROM followers f
+				WHERE f.user_id = $1
+				AND f.follower_id = p.user_id
+			)
+		GROUP BY p.id, u.username
+		ORDER BY p.created_at ` + sort + `,
+		         p.id ` + sort + `
+		LIMIT $2 OFFSET $3
+	`
 
 	ctx, cancel := context.WithTimeout(
 		ctx,
@@ -232,6 +241,8 @@ func (s *PostStore) GetUserFeed(
 		ctx,
 		query,
 		userID,
+		fq.Limit,
+		fq.Offset,
 	)
 
 	if err != nil {
@@ -243,7 +254,6 @@ func (s *PostStore) GetUserFeed(
 	feed := make([]PostWithMetadata, 0)
 
 	for rows.Next() {
-
 		var post PostWithMetadata
 
 		err := rows.Scan(

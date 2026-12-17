@@ -14,6 +14,7 @@ type Storage struct {
 		GetUserFeed(
 			context.Context,
 			int64,
+			PaginatedFeedQuery,
 		) ([]PostWithMetadata, error)
 	}
 

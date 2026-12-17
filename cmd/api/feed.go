@@ -7,15 +7,22 @@ func (app *application) getUserFeedHandler(
 	r *http.Request,
 ) {
 
+	fq, err := parseFeedQuery(r)
+
+	if err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+
 	ctx := r.Context()
 
-	// Temporary until authentication
-	// is implemented.
+	// Temporary user ID until authentication
 	userID := int64(1)
 
-	posts, err := app.store.Posts.GetUserFeed(
+	feed, err := app.store.Posts.GetUserFeed(
 		ctx,
 		userID,
+		fq,
 	)
 
 	if err != nil {
@@ -23,11 +30,7 @@ func (app *application) getUserFeedHandler(
 		return
 	}
 
-	if err := app.jsonResponse(
-		w,
-		http.StatusOK,
-		posts,
-	); err != nil {
+	if err := app.jsonResponse(w, http.StatusOK, feed); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }
