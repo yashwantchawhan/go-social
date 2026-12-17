@@ -53,6 +53,8 @@ func (app *application) mount() *chi.Mux {
 				r.Get("/", app.getPostHandler)
 				r.Delete("/", app.deletePostHandler)
 				r.Patch("/", app.updatePostHandler)
+				r.Post("/comments", app.createCommentHandler)
+
 			})
 		})
 	})

@@ -4,9 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/lib/pq"
 )
+
+const QueryTimeoutDuration = 5 * time.Second
+
+var ErrConflict = errors.New("resource version conflict")
 
 type PostStore struct {
 	db *sql.DB
@@ -24,21 +29,38 @@ type Post struct {
 	Version   int       `json:"version"`
 }
 
-var ErrConflict = errors.New("resource version conflict")
+func (s *PostStore) Create(
+	ctx context.Context,
+	post *Post,
+) error {
 
-func (s *PostStore) Create(ctx context.Context, post *Post) error {
-	query := `INSERT INTO posts (content, title, user_id, tags)
-	VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at
+	ctx, cancel := context.WithTimeout(
+		ctx, QueryTimeoutDuration,
+	)
+	defer cancel()
+
+	query := `
+		INSERT INTO posts (content, title, user_id, tags)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, created_at, updated_at, version
 	`
-	errors := s.db.QueryRowContext(
-		ctx, query, post.Content, post.Title, post.UserID, pq.Array(post.Tags)).Scan(
+
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		post.Content,
+		post.Title,
+		post.UserID,
+		pq.Array(post.Tags),
+	).Scan(
 		&post.ID,
 		&post.CreatedAt,
 		&post.UpdatedAt,
+		&post.Version,
 	)
 
-	if errors != nil {
-		return errors
+	if err != nil {
+		return err
 	}
 
 	return nil
@@ -49,6 +71,11 @@ func (s *PostStore) GetByID(
 	id int64,
 ) (*Post, error) {
 
+	ctx, cancel := context.WithTimeout(
+		ctx, QueryTimeoutDuration,
+	)
+	defer cancel()
+
 	query := `
 		SELECT id, content, title, user_id,
 		       tags, created_at, updated_at, version
@@ -58,7 +85,9 @@ func (s *PostStore) GetByID(
 
 	var post Post
 
-	err := s.db.QueryRowContext(ctx, query, id).Scan(
+	err := s.db.QueryRowContext(
+		ctx, query, id,
+	).Scan(
 		&post.ID,
 		&post.Content,
 		&post.Title,
@@ -81,10 +110,15 @@ func (s *PostStore) Delete(
 	id int64,
 ) error {
 
+	ctx, cancel := context.WithTimeout(
+		ctx, QueryTimeoutDuration,
+	)
+	defer cancel()
+
 	query := `
-        DELETE FROM posts
-        WHERE id = $1
-    `
+		DELETE FROM posts
+		WHERE id = $1
+	`
 
 	result, err := s.db.ExecContext(ctx, query, id)
 
@@ -109,6 +143,11 @@ func (s *PostStore) Update(
 	ctx context.Context,
 	post *Post,
 ) error {
+
+	ctx, cancel := context.WithTimeout(
+		ctx, QueryTimeoutDuration,
+	)
+	defer cancel()
 
 	query := `
 		UPDATE posts

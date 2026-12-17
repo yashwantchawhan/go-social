@@ -1,6 +1,8 @@
 MIGRATIONS_PATH = ./cmd/migrate/migrations
 
 .PHONY: migration migrate-up migrate-down migrate-version
+.PHONY: seed
+
 
 migration:
 	@test -n "$(name)" || (echo "Migration name is required"; exit 1)
@@ -14,3 +16,6 @@ migrate-down:
 
 migrate-version:
 	@migrate -path=$(MIGRATIONS_PATH) -sdatabase="$(DB_ADDR)" version
+
+seed:
+	go run ./cmd/seed
