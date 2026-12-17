@@ -17,6 +17,12 @@ type PostStore struct {
 	db *sql.DB
 }
 
+type PostWithMetadata struct {
+	Post
+	CommentsCount int64  `json:"comments_count"`
+	Username      string `json:"username"`
+}
+
 type Post struct {
 	ID        int64     `json:"id"`
 	Content   string    `json:"content"`
@@ -183,4 +189,85 @@ func (s *PostStore) Update(
 	}
 
 	return nil
+}
+
+func (s *PostStore) GetUserFeed(
+	ctx context.Context,
+	userID int64,
+) ([]PostWithMetadata, error) {
+
+	query := `
+        SELECT
+            p.id,
+            p.user_id,
+            p.title,
+            p.content,
+            p.created_at,
+            p.version,
+            p.tags,
+            u.username,
+            COUNT(c.id) AS comments_count
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        LEFT JOIN comments c ON c.post_id = p.id
+        WHERE p.user_id = $1
+        OR EXISTS (
+            SELECT 1
+            FROM followers f
+            WHERE f.follower_id = $1
+              AND f.user_id = p.user_id
+        )
+        GROUP BY p.id, u.username
+        ORDER BY p.created_at DESC, p.id DESC
+        LIMIT 20
+    `
+
+	ctx, cancel := context.WithTimeout(
+		ctx,
+		QueryTimeoutDuration,
+	)
+	defer cancel()
+
+	rows, err := s.db.QueryContext(
+		ctx,
+		query,
+		userID,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	feed := make([]PostWithMetadata, 0)
+
+	for rows.Next() {
+
+		var post PostWithMetadata
+
+		err := rows.Scan(
+			&post.ID,
+			&post.UserID,
+			&post.Title,
+			&post.Content,
+			&post.CreatedAt,
+			&post.Version,
+			pq.Array(&post.Tags),
+			&post.Username,
+			&post.CommentsCount,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		feed = append(feed, post)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return feed, nil
 }
