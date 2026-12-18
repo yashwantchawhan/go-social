@@ -1,12 +1,26 @@
 package main
 
-import "net/http"
+import (
+	"errors"
+	"log"
+	"net/http"
+)
 
 func (app *application) getUserFeedHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	// Step 1: Retrieve user from context.
+	user := getUserFromContext(r)
 
+	if user == nil {
+		app.internalServerError(
+			w, r, errors.New("missing user context"),
+		)
+		return
+	}
+
+	// Step 2: Parse query parameters.
 	fq, err := parseFeedQuery(r)
 
 	if err != nil {
@@ -14,14 +28,15 @@ func (app *application) getUserFeedHandler(
 		return
 	}
 
-	ctx := r.Context()
+	// Step 3: Debug request parameters.
+	log.Printf("Raw query: %s", r.URL.RawQuery)
+	log.Printf("User ID: %d", user.ID)
+	log.Printf("Feed query: %+v", fq)
 
-	// Temporary user ID until authentication
-	userID := int64(1)
-
+	// Step 4: Fetch filtered feed.
 	feed, err := app.store.Posts.GetUserFeed(
-		ctx,
-		userID,
+		r.Context(),
+		user.ID,
 		fq,
 	)
 
@@ -30,7 +45,12 @@ func (app *application) getUserFeedHandler(
 		return
 	}
 
-	if err := app.jsonResponse(w, http.StatusOK, feed); err != nil {
-		app.internalServerError(w, r, err)
+	log.Printf("Total returned posts: %d", len(feed))
+
+	// Step 5: Return response.
+	if err := app.jsonResponse(
+		w, http.StatusOK, feed,
+	); err != nil {
+		log.Printf("failed to write response: %v", err)
 	}
 }

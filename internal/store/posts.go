@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/lib/pq"
@@ -19,8 +20,8 @@ type PostStore struct {
 
 type PostWithMetadata struct {
 	Post
-	CommentsCount int64  `json:"comments_count"`
-	Username      string `json:"username"`
+	User          User `json:"user"`
+	CommentsCount int  `json:"comments_count"`
 }
 
 type Post struct {
@@ -197,7 +198,7 @@ func (s *PostStore) GetUserFeed(
 	fq PaginatedFeedQuery,
 ) ([]PostWithMetadata, error) {
 
-	// Whitelist sort direction
+	// Only allow valid SQL sort directions.
 	sort := "DESC"
 
 	if fq.Sort == "asc" {
@@ -205,31 +206,68 @@ func (s *PostStore) GetUserFeed(
 	}
 
 	query := `
-		SELECT
-			p.id,
-			p.user_id,
-			p.title,
-			p.content,
-			p.created_at,
-			p.version,
-			p.tags,
-			u.username,
-			COUNT(c.id) AS comments_count
-		FROM posts p
-		LEFT JOIN comments c ON c.post_id = p.id
-		JOIN users u ON p.user_id = u.id
-		WHERE p.user_id = $1
-			OR EXISTS (
-				SELECT 1
-				FROM followers f
-				WHERE f.user_id = $1
-				AND f.follower_id = p.user_id
-			)
-		GROUP BY p.id, u.username
-		ORDER BY p.created_at ` + sort + `,
-		         p.id ` + sort + `
-		LIMIT $2 OFFSET $3
-	`
+        SELECT
+            p.id,
+            p.user_id,
+            p.title,
+            p.content,
+            p.created_at,
+            p.version,
+            p.tags,
+            u.username,
+            COUNT(c.id) AS comments_count
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        LEFT JOIN comments c ON c.post_id = p.id
+
+        WHERE (
+            p.user_id = $1
+            OR EXISTS (
+                SELECT 1
+                FROM followers f
+                WHERE f.follower_id = $1
+                AND f.user_id = p.user_id
+            )
+        )
+
+        AND (
+            $4 = ''
+            OR p.title ILIKE '%' || $4 || '%'
+            OR p.content ILIKE '%' || $4 || '%'
+        )
+
+        AND (
+            $5 = ''
+            OR p.title ILIKE '%' || $5 || '%'
+        )
+
+        AND (
+            $6 = ''
+            OR p.content ILIKE '%' || $6 || '%'
+        )
+
+        AND (
+            COALESCE(cardinality($7::text[]), 0) = 0
+            OR p.tags && $7::text[]
+        )
+
+        AND (
+            $8::timestamptz IS NULL
+            OR p.created_at >= $8::timestamptz
+        )
+
+        AND (
+            $9::timestamptz IS NULL
+            OR p.created_at <= $9::timestamptz
+        )
+
+        GROUP BY p.id, u.username
+
+        ORDER BY p.created_at ` + sort + `,
+                 p.id ` + sort + `
+
+        LIMIT $2 OFFSET $3
+    `
 
 	ctx, cancel := context.WithTimeout(
 		ctx,
@@ -243,6 +281,23 @@ func (s *PostStore) GetUserFeed(
 		userID,
 		fq.Limit,
 		fq.Offset,
+		fq.Search,
+		fq.Title,
+		fq.Content,
+		pq.Array(fq.Tags),
+		fq.Since,
+		fq.Until,
+	)
+
+	log.Printf(
+		"SQL parameters: userID=%d, limit=%d, offset=%d, search=%q, title=%q, content=%q, tags=%v",
+		userID,
+		fq.Limit,
+		fq.Offset,
+		fq.Search,
+		fq.Title,
+		fq.Content,
+		fq.Tags,
 	)
 
 	if err != nil {
@@ -264,7 +319,7 @@ func (s *PostStore) GetUserFeed(
 			&post.CreatedAt,
 			&post.Version,
 			pq.Array(&post.Tags),
-			&post.Username,
+			&post.User.Username,
 			&post.CommentsCount,
 		)
 

@@ -60,16 +60,13 @@ func (app *application) mount() *chi.Mux {
 
 		r.Route("/users", func(r chi.Router) {
 
-			r.Get("/feed", app.getUserFeedHandler)
-
 			r.Route("/{userID}", func(r chi.Router) {
 
 				r.Use(app.usersContextMiddleware)
 
 				r.Get("/", app.getUserHandler)
-
+				r.Get("/feed", app.getUserFeedHandler)
 				r.Put("/follow", app.followUserHandler)
-
 				r.Put("/unfollow", app.unfollowUserHandler)
 			})
 		})
