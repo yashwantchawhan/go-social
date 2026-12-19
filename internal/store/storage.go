@@ -5,7 +5,6 @@ import (
 	"database/sql"
 )
 
-
 type Storage struct {
 	Posts interface {
 		Create(context.Context, *Post) error
@@ -22,6 +21,8 @@ type Storage struct {
 	User interface {
 		Create(context.Context, *User) error
 		GetByID(context.Context, int64) (*User, error)
+
+		GetByEmail(context.Context, string) (*User, error)
 
 		CreateAndInvite(
 			ctx context.Context,

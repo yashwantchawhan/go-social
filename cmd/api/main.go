@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 
+	"go-practice-social/internal/auth"
 	"go-practice-social/internal/db"
 	"go-practice-social/internal/env"
 	"go-practice-social/internal/logger"
@@ -58,6 +59,7 @@ func run() error {
 			username: env.GetString("BASIC_AUTH_USERNAME", ""),
 			password: env.GetString("BASIC_AUTH_PASSWORD", ""),
 		},
+		jwtSecret: env.GetString("JWT_SECRET", ""),
 	}
 
 	if cfg.basicAuth.username == "" ||
@@ -65,6 +67,14 @@ func run() error {
 		strings.Contains(cfg.basicAuth.username, ":") {
 
 		return errors.New("invalid basic authentication configuration")
+	}
+
+	jwtAuthenticator, err := auth.NewJWTAuthenticator(
+		cfg.jwtSecret,
+	)
+
+	if err != nil {
+		return err
 	}
 
 	// Step 2: Initialize structured logger.
@@ -126,10 +136,11 @@ func run() error {
 
 	// Step 5: Inject application dependencies.
 	app := &application{
-		config: cfg,
-		store:  storage,
-		logger: appLogger,
-		mailer: mailClient,
+		config:        cfg,
+		store:         storage,
+		logger:        appLogger,
+		mailer:        mailClient,
+		authenticator: jwtAuthenticator,
 	}
 
 	// Step 6: Mount API routes and middleware.

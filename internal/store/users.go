@@ -8,6 +8,7 @@ import (
 
 	"github.com/lib/pq"
 	_ "github.com/lib/pq"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -18,6 +19,7 @@ var (
 	ErrInvalidToken = errors.New(
 		"invalid or expired activation token",
 	)
+	ErrInvalidCredentials = errors.New("invalid email or password")
 )
 
 type User struct {
@@ -65,10 +67,10 @@ func (s *UserStore) GetByID(
 	defer cancel()
 
 	query := `
-		SELECT id, username, email, created_at
-		FROM users
-		WHERE id = $1
-	`
+	SELECT id, username, email, is_active, created_at
+	FROM users
+	WHERE id = $1
+`
 
 	var user User
 
@@ -80,6 +82,7 @@ func (s *UserStore) GetByID(
 		&user.ID,
 		&user.Username,
 		&user.Email,
+		&user.IsActive,
 		&user.CreatedAt,
 	)
 
@@ -272,4 +275,63 @@ func (s *UserStore) Activate(
 			return nil
 		},
 	)
+}
+
+func (s *UserStore) GetByEmail(
+	ctx context.Context,
+	email string,
+) (*User, error) {
+
+	ctx, cancel := context.WithTimeout(
+		ctx,
+		QueryTimeoutDuration,
+	)
+	defer cancel()
+
+	query := `
+		SELECT
+			id,
+			username,
+			email,
+			password,
+			is_active,
+			created_at
+		FROM users
+		WHERE email = $1
+	`
+
+	var user User
+
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		email,
+	).Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.Password.hash,
+		&user.IsActive,
+		&user.CreatedAt,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &user, nil
+}
+
+func (u *User) VerifyPassword(plaintext string) error {
+
+	err := bcrypt.CompareHashAndPassword(
+		[]byte(u.Password.hash),
+		[]byte(plaintext),
+	)
+
+	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		return ErrInvalidCredentials
+	}
+
+	return err
 }

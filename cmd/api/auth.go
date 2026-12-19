@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -28,6 +29,21 @@ type RegistrationData struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	IsActive bool   `json:"is_active"`
+}
+
+type LoginUserPayload struct {
+	Email    string `json:"email" validate:"required,email,max=255"`
+	Password string `json:"password" validate:"required,max=72"`
+}
+
+type LoginResponse struct {
+	Data LoginData `json:"data"`
+}
+
+type LoginData struct {
+	Token     string           `json:"token"`
+	TokenType string           `json:"token_type"`
+	User      RegistrationData `json:"user"`
 }
 
 // registerUserHandler godoc
@@ -236,4 +252,143 @@ func (app *application) activateUserHandler(
 	)
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// loginUserHandler godoc
+// @Summary Login user
+// @Description Authenticates a user and generates a JWT access token.
+// @Tags Authentication
+// @Accept json
+// @Produce json
+// @Param payload body LoginUserPayload true "Login credentials"
+// @Success 200 {object} LoginResponse
+// @Failure 400 {object} map[string]string
+// @Failure 401 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /auth/login [post]
+func (app *application) loginUserHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	ctx := r.Context()
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(ctx),
+		"operation", "login_user",
+	)
+
+	var payload LoginUserPayload
+
+	// Step 1: Decode request.
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+
+	// Step 2: Normalize email.
+	payload.Email = strings.ToLower(
+		strings.TrimSpace(payload.Email),
+	)
+
+	// Step 3: Validate request.
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+
+	if len(payload.Password) > 72 {
+		app.badRequestResponse(
+			w,
+			r,
+			errors.New("password exceeds 72 bytes"),
+		)
+		return
+	}
+
+	// Step 4: Retrieve user from PostgreSQL.
+	user, err := app.store.User.GetByEmail(
+		ctx,
+		payload.Email,
+	)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSONError(
+				w,
+				http.StatusUnauthorized,
+				"invalid email or password",
+			)
+			return
+		}
+
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	// Step 5: Verify password.
+	if err := user.VerifyPassword(payload.Password); err != nil {
+
+		if errors.Is(err, store.ErrInvalidCredentials) {
+			writeJSONError(
+				w,
+				http.StatusUnauthorized,
+				"invalid email or password",
+			)
+			return
+		}
+
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	// Step 6: Check account activation.
+	if !user.IsActive {
+		writeJSONError(
+			w,
+			http.StatusUnauthorized,
+			"invalid email or password",
+		)
+		return
+	}
+
+	// Step 7: Generate JWT.
+	accessToken, err := app.authenticator.GenerateToken(
+		user.ID,
+	)
+
+	if err != nil {
+		app.internalServerError(w, r, err)
+		return
+	}
+
+	// Step 8: Build response.
+	response := LoginData{
+		Token:     accessToken,
+		TokenType: "Bearer",
+		User: RegistrationData{
+			ID:       user.ID,
+			Username: user.Username,
+			Email:    user.Email,
+			IsActive: user.IsActive,
+		},
+	}
+
+	logger.Infow(
+		"user authenticated successfully",
+		"user_id", user.ID,
+	)
+
+	// Step 9: Return response.
+	if err := app.jsonResponse(
+		w,
+		http.StatusOK,
+		response,
+	); err != nil {
+		logger.Errorw(
+			"failed to write login response",
+			"error", err,
+		)
+	}
 }

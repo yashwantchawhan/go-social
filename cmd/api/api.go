@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go-practice-social/internal/auth"
 	"go-practice-social/internal/mailer"
 	"go-practice-social/internal/store"
 	"net/http"
@@ -16,10 +17,11 @@ import (
 )
 
 type application struct {
-	config config
-	store  store.Storage
-	logger *zap.SugaredLogger
-	mailer mailer.Client
+	config        config
+	store         store.Storage
+	logger        *zap.SugaredLogger
+	mailer        mailer.Client
+	authenticator *auth.JWTAuthenticator
 }
 
 type config struct {
@@ -28,6 +30,7 @@ type config struct {
 	env       string
 	mail      mailConfig
 	basicAuth basicAuthConfig
+	jwtSecret string
 }
 
 type mailConfig struct {
@@ -87,6 +90,10 @@ func (app *application) mount() *chi.Mux {
 
 		r.Route("/users", func(r chi.Router) {
 
+			// New JWT-protected endpoint.
+			r.With(app.jwtAuthMiddleware).
+				Get("/me", app.getMeHandler)
+
 			r.Route("/{userID}", func(r chi.Router) {
 
 				r.Use(app.usersContextMiddleware)
@@ -100,15 +107,11 @@ func (app *application) mount() *chi.Mux {
 
 		r.Route("/auth", func(r chi.Router) {
 
-			r.Post(
-				"/register",
-				app.registerUserHandler,
-			)
+			r.Post("/register", app.registerUserHandler)
 
-			r.Post(
-				"/activate",
-				app.activateUserHandler,
-			)
+			r.Post("/activate", app.activateUserHandler)
+
+			r.Post("/login", app.loginUserHandler)
 		})
 
 	})

@@ -295,4 +295,35 @@ func getUserFromContext(r *http.Request) *store.User {
 	return user
 }
 
+func (app *application) getMeHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 
+	user, ok := getAuthenticatedUser(r.Context())
+
+	if !ok {
+		writeJWTUnauthorized(w, false)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	response := RegistrationData{
+		ID:       user.ID,
+		Username: user.Username,
+		Email:    user.Email,
+		IsActive: user.IsActive,
+	}
+
+	if err := app.jsonResponse(
+		w,
+		http.StatusOK,
+		response,
+	); err != nil {
+		app.logger.Errorw(
+			"failed to write user response",
+			"error", err,
+		)
+	}
+}

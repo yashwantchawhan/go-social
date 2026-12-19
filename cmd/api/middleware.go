@@ -1,10 +1,17 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"go-practice-social/internal/store"
 	"net/http"
+	"strings"
 )
+
+type authenticatedUserKey struct{}
 
 func (app *application) basicAuthMiddleware(
 	next http.Handler,
@@ -76,5 +83,107 @@ func (app *application) basicAuthMiddleware(
 			// Step 5: Execute the protected handler.
 			next.ServeHTTP(w, r)
 		},
+	)
+}
+
+func getAuthenticatedUser(
+	ctx context.Context,
+) (*store.User, bool) {
+
+	user, ok := ctx.Value(
+		authenticatedUserKey{},
+	).(*store.User)
+
+	return user, ok && user != nil
+}
+
+func (app *application) jwtAuthMiddleware(
+	next http.Handler,
+) http.Handler {
+
+	return http.HandlerFunc(func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+
+		// Step 1: Extract Authorization header.
+		headers := r.Header.Values("Authorization")
+
+		if len(headers) != 1 {
+			writeJWTUnauthorized(w, false)
+			return
+		}
+
+		parts := strings.Fields(headers[0])
+
+		if len(parts) != 2 ||
+			!strings.EqualFold(parts[0], "Bearer") {
+
+			writeJWTUnauthorized(w, false)
+			return
+		}
+
+		// Step 2: Validate JWT.
+		userID, err := app.authenticator.ValidateToken(
+			parts[1],
+		)
+
+		if err != nil {
+			writeJWTUnauthorized(w, true)
+			return
+		}
+
+		// Step 3: Retrieve authenticated user.
+		user, err := app.store.User.GetByID(
+			r.Context(),
+			userID,
+		)
+
+		if err != nil {
+
+			if errors.Is(err, sql.ErrNoRows) {
+				writeJWTUnauthorized(w, true)
+				return
+			}
+
+			app.internalServerError(w, r, err)
+			return
+		}
+
+		// Step 4: Verify account is active.
+		if user == nil || !user.IsActive {
+			writeJWTUnauthorized(w, true)
+			return
+		}
+
+		// Step 5: Attach user to request context.
+		ctx := context.WithValue(
+			r.Context(),
+			authenticatedUserKey{},
+			user,
+		)
+
+		// Step 6: Continue to protected handler.
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func writeJWTUnauthorized(
+	w http.ResponseWriter,
+	invalidToken bool,
+) {
+
+	challenge := `Bearer realm="go-practice-social"`
+
+	if invalidToken {
+		challenge += `, error="invalid_token"`
+	}
+
+	w.Header().Set("WWW-Authenticate", challenge)
+
+	writeJSONError(
+		w,
+		http.StatusUnauthorized,
+		"invalid or missing authentication token",
 	)
 }
