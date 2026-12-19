@@ -5,6 +5,7 @@ import (
 	"database/sql"
 )
 
+
 type Storage struct {
 	Posts interface {
 		Create(context.Context, *Post) error
@@ -21,6 +22,17 @@ type Storage struct {
 	User interface {
 		Create(context.Context, *User) error
 		GetByID(context.Context, int64) (*User, error)
+
+		CreateAndInvite(
+			ctx context.Context,
+			user *User,
+			token string,
+		) error
+
+		Activate(
+			ctx context.Context,
+			token string,
+		) error
 	}
 
 	Comments interface {
@@ -54,4 +66,25 @@ func NewStorage(db *sql.DB) Storage {
 		Comments:  &CommentsStore{db},
 		Followers: &FollowerStore{db: db},
 	}
+}
+
+func withTx(
+	db *sql.DB,
+	ctx context.Context,
+	fn func(*sql.Tx) error,
+) error {
+
+	tx, err := db.BeginTx(ctx, nil)
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if err := fn(tx); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

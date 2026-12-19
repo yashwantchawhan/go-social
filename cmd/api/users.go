@@ -3,13 +3,15 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"go-practice-social/internal/store"
 	"net/http"
 	"strconv"
+	"time"
+
+	"go-practice-social/internal/store"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 type userContextKey string
@@ -17,14 +19,28 @@ type userContextKey string
 const userCtx userContextKey = "user"
 
 type FollowUserPayload struct {
-	UserID int64 `json:"user_id"`
+	UserID int64 `json:"user_id" example:"1"`
 }
 
+type UserResponse struct {
+	Data store.User `json:"data"`
+}
+
+// getUserHandler godoc
+// @Summary Get user details
+// @Description Returns a user by ID.
+// @Tags Users
+// @Produce json
+// @Param userID path int true "User ID"
+// @Success 200 {object} UserResponse
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /users/{userID} [get]
 func (app *application) getUserHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-
 	user := getUserFromContext(r)
 
 	if user == nil {
@@ -34,20 +50,40 @@ func (app *application) getUserHandler(
 		return
 	}
 
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "get_user",
+		"user_id", user.ID,
+	)
+
+	logger.Debugw("returning user details")
+
 	if err := app.jsonResponse(
-		w,
-		http.StatusOK,
-		user,
+		w, http.StatusOK, user,
 	); err != nil {
-		app.internalServerError(w, r, err)
+		logger.Errorw(
+			"failed to write response",
+			"error", err,
+		)
 	}
 }
 
+// followUserHandler godoc
+// @Summary Follow a user
+// @Description Creates a follower relationship.
+// @Tags Users
+// @Accept json
+// @Param userID path int true "User to follow"
+// @Param payload body FollowUserPayload true "Follower payload"
+// @Success 204 "No Content"
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /users/{userID}/follow [put]
 func (app *application) followUserHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-
 	user := getUserFromContext(r)
 
 	if user == nil {
@@ -59,30 +95,35 @@ func (app *application) followUserHandler(
 
 	var payload FollowUserPayload
 
-	if err := json.NewDecoder(r.Body).
-		Decode(&payload); err != nil {
-
+	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
 	}
 
 	if payload.UserID <= 0 {
 		app.badRequestResponse(
-			w,
-			r,
-			errors.New("invalid follower ID"),
+			w, r, errors.New("invalid follower ID"),
 		)
 		return
 	}
 
 	if payload.UserID == user.ID {
 		app.badRequestResponse(
-			w,
-			r,
-			errors.New("cannot follow yourself"),
+			w, r, errors.New("cannot follow yourself"),
 		)
 		return
 	}
+
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "follow_user",
+		"follower_id", payload.UserID,
+		"target_user_id", user.ID,
+	)
+
+	logger.Debugw("creating follower relationship")
+
+	start := time.Now()
 
 	err := app.store.Followers.Follow(
 		r.Context(),
@@ -101,14 +142,30 @@ func (app *application) followUserHandler(
 		return
 	}
 
+	logger.Infow(
+		"user followed successfully",
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// unfollowUserHandler godoc
+// @Summary Unfollow a user
+// @Description Removes a follower relationship.
+// @Tags Users
+// @Accept json
+// @Param userID path int true "User to unfollow"
+// @Param payload body FollowUserPayload true "Follower payload"
+// @Success 204 "No Content"
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /users/{userID}/unfollow [put]
 func (app *application) unfollowUserHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-
 	user := getUserFromContext(r)
 
 	if user == nil {
@@ -120,18 +177,14 @@ func (app *application) unfollowUserHandler(
 
 	var payload FollowUserPayload
 
-	if err := json.NewDecoder(r.Body).
-		Decode(&payload); err != nil {
-
+	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
 	}
 
 	if payload.UserID <= 0 {
 		app.badRequestResponse(
-			w,
-			r,
-			errors.New("invalid follower ID"),
+			w, r, errors.New("invalid follower ID"),
 		)
 		return
 	}
@@ -143,6 +196,17 @@ func (app *application) unfollowUserHandler(
 		return
 	}
 
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "unfollow_user",
+		"follower_id", payload.UserID,
+		"target_user_id", user.ID,
+	)
+
+	logger.Debugw("removing follower relationship")
+
+	start := time.Now()
+
 	err := app.store.Followers.Unfollow(
 		r.Context(),
 		payload.UserID,
@@ -153,6 +217,11 @@ func (app *application) unfollowUserHandler(
 		app.internalServerError(w, r, err)
 		return
 	}
+
+	logger.Infow(
+		"user unfollowed successfully",
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -172,14 +241,22 @@ func (app *application) usersContextMiddleware(
 
 			if err != nil || userID <= 0 {
 				app.badRequestResponse(
-					w,
-					r,
-					errors.New("invalid user ID"),
+					w, r, errors.New("invalid user ID"),
 				)
 				return
 			}
 
 			ctx := r.Context()
+
+			logger := app.logger.With(
+				"request_id", middleware.GetReqID(ctx),
+				"operation", "load_user_context",
+				"user_id", userID,
+			)
+
+			logger.Debugw("loading user context")
+
+			start := time.Now()
 
 			user, err := app.store.User.GetByID(
 				ctx,
@@ -197,6 +274,11 @@ func (app *application) usersContextMiddleware(
 				return
 			}
 
+			logger.Debugw(
+				"user context loaded successfully",
+				"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+			)
+
 			ctx = context.WithValue(
 				ctx,
 				userCtx,
@@ -212,3 +294,5 @@ func getUserFromContext(r *http.Request) *store.User {
 	user, _ := r.Context().Value(userCtx).(*store.User)
 	return user
 }
+
+

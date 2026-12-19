@@ -2,6 +2,8 @@ MIGRATIONS_PATH = ./cmd/migrate/migrations
 
 .PHONY: migration migrate-up migrate-down migrate-version
 .PHONY: seed
+.PHONY: gen-docs
+.PHONY: run
 
 
 migration:
@@ -19,3 +21,8 @@ migrate-version:
 
 seed:
 	go run ./cmd/seed
+
+gen-docs:
+	swag init -g main.go -d ./cmd/api,./internal/store -o ./docs --parseInternal
+run: gen-docs
+	go run ./cmd/api

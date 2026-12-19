@@ -3,32 +3,54 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"go-practice-social/internal/store"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+
+	"go-practice-social/internal/store"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-playground/validator/v10"
 )
 
-// Initialize a reusable validator instance.
 var Validate = validator.New(
 	validator.WithRequiredStructEnabled(),
 )
 
 type CreatePostPayload struct {
-	Title   string   `json:"title" validate:"required,max=100"`
-	Content string   `json:"content" validate:"required,max=1000"`
-	Tags    []string `json:"tags" validate:"max=5,dive,required,max=30"`
+	Title string `json:"title" validate:"required,max=100" example:"Learning Go"`
+
+	Content string `json:"content" validate:"required,max=1000" example:"Building a production-ready REST API"`
+
+	Tags []string `json:"tags" validate:"max=5,dive,required,max=30" example:"golang,backend"`
 }
 
-// Create a new post.
+type PostResponse struct {
+	Data store.Post `json:"data"`
+}
+
+// createPostHandler godoc
+// @Summary Create a new post
+// @Description Creates a post with title, content and tags.
+// @Tags Posts
+// @Accept json
+// @Produce json
+// @Param payload body CreatePostPayload true "Post payload"
+// @Success 201 {object} PostResponse
+// @Failure 400 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /posts [post]
 func (app *application) createPostHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "create_post",
+	)
+
 	var payload CreatePostPayload
 
 	// Step 1: Decode JSON.
@@ -66,21 +88,52 @@ func (app *application) createPostHandler(
 		UserID: 1,
 	}
 
-	ctx := r.Context()
+	logger.Debugw(
+		"creating post",
+		"user_id", post.UserID,
+		"tags_count", len(post.Tags),
+	)
 
 	// Step 6: Save post to database.
-	if err := app.store.Posts.Create(ctx, post); err != nil {
+	start := time.Now()
+
+	if err := app.store.Posts.Create(
+		r.Context(), post,
+	); err != nil {
 		app.internalServerError(w, r, err)
 		return
 	}
 
+	logger.Infow(
+		"post created successfully",
+		"post_id", post.ID,
+		"user_id", post.UserID,
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
+
 	// Step 7: Return standardized JSON response.
-	if err := app.jsonResponse(w, http.StatusCreated, post); err != nil {
-		log.Printf("failed to write response: %v", err)
+	if err := app.jsonResponse(
+		w, http.StatusCreated, post,
+	); err != nil {
+		logger.Errorw(
+			"failed to write response",
+			"post_id", post.ID,
+			"error", err,
+		)
 	}
 }
 
-// Get a post by ID, including comments.
+// getPostHandler godoc
+// @Summary Get post details
+// @Description Returns a post with its comments.
+// @Tags Posts
+// @Produce json
+// @Param postID path int true "Post ID"
+// @Success 200 {object} PostResponse
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /posts/{postID} [get]
 func (app *application) getPostHandler(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -96,7 +149,16 @@ func (app *application) getPostHandler(
 		return
 	}
 
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "get_post",
+		"post_id", id,
+	)
+
 	ctx := r.Context()
+	start := time.Now()
+
+	logger.Debugw("fetching post")
 
 	// Step 1: Fetch post.
 	post, err := app.store.Posts.GetByID(ctx, id)
@@ -112,7 +174,7 @@ func (app *application) getPostHandler(
 		return
 	}
 
-	// Step 2: Fetch comments for this post.
+	// Step 2: Fetch comments.
 	comments, err := app.store.Comments.GetByPostID(ctx, id)
 
 	if err != nil {
@@ -120,16 +182,36 @@ func (app *application) getPostHandler(
 		return
 	}
 
-	// Step 3: Attach comments to the post.
+	// Step 3: Attach comments.
 	post.Comments = comments
 
-	// Step 4: Return standardized JSON response.
-	if err := app.jsonResponse(w, http.StatusOK, post); err != nil {
-		log.Printf("failed to write response: %v", err)
+	logger.Debugw(
+		"post fetched successfully",
+		"comments_count", len(comments),
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
+
+	// Step 4: Return response.
+	if err := app.jsonResponse(
+		w, http.StatusOK, post,
+	); err != nil {
+		logger.Errorw(
+			"failed to write response",
+			"error", err,
+		)
 	}
 }
 
-// Delete a post by ID.
+// deletePostHandler godoc
+// @Summary Delete a post
+// @Description Deletes an existing post by ID.
+// @Tags Posts
+// @Param postID path int true "Post ID"
+// @Success 204 "No Content"
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /posts/{postID} [delete]
 func (app *application) deletePostHandler(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -145,10 +227,19 @@ func (app *application) deletePostHandler(
 		return
 	}
 
-	ctx := r.Context()
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "delete_post",
+		"post_id", id,
+	)
 
-	// Delete post from database.
-	if err := app.store.Posts.Delete(ctx, id); err != nil {
+	logger.Debugw("deleting post")
+
+	start := time.Now()
+
+	if err := app.store.Posts.Delete(
+		r.Context(), id,
+	); err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			app.notFoundResponse(w, r, err)
@@ -159,11 +250,28 @@ func (app *application) deletePostHandler(
 		return
 	}
 
-	// Return 204 No Content without a response body.
+	logger.Infow(
+		"post deleted successfully",
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Partially update an existing post.
+// updatePostHandler godoc
+// @Summary Update a post
+// @Description Partially updates a post using optimistic locking.
+// @Tags Posts
+// @Accept json
+// @Produce json
+// @Param postID path int true "Post ID"
+// @Param payload body UpdatePostPayload true "Update payload"
+// @Success 200 {object} PostResponse
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /posts/{postID} [patch]
 func (app *application) updatePostHandler(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -179,6 +287,12 @@ func (app *application) updatePostHandler(
 		)
 		return
 	}
+
+	logger := app.logger.With(
+		"request_id", middleware.GetReqID(r.Context()),
+		"operation", "update_post",
+		"post_id", id,
+	)
 
 	// Step 2: Read request payload.
 	var payload UpdatePostPayload
@@ -205,7 +319,7 @@ func (app *application) updatePostHandler(
 		}
 	}
 
-	// Step 4: Reject empty update requests.
+	// Step 4: Reject empty updates.
 	if payload.Title == nil &&
 		payload.Content == nil &&
 		payload.Tags == nil {
@@ -222,7 +336,15 @@ func (app *application) updatePostHandler(
 		return
 	}
 
+	logger.Debugw(
+		"updating post",
+		"has_title_update", payload.Title != nil,
+		"has_content_update", payload.Content != nil,
+		"has_tags_update", payload.Tags != nil,
+	)
+
 	ctx := r.Context()
+	start := time.Now()
 
 	// Step 6: Fetch existing post.
 	post, err := app.store.Posts.GetByID(ctx, id)
@@ -238,6 +360,8 @@ func (app *application) updatePostHandler(
 		return
 	}
 
+	previousVersion := post.Version
+
 	// Step 7: Apply partial updates.
 	if payload.Title != nil {
 		post.Title = *payload.Title
@@ -250,7 +374,8 @@ func (app *application) updatePostHandler(
 	if payload.Tags != nil {
 		post.Tags = *payload.Tags
 	}
-	// Step 8: Update database with optimistic locking.
+
+	// Step 8: Update with optimistic locking.
 	if err := app.store.Posts.Update(ctx, post); err != nil {
 		switch {
 		case errors.Is(err, store.ErrConflict):
@@ -265,8 +390,20 @@ func (app *application) updatePostHandler(
 		return
 	}
 
-	// Step 9: Return standardized JSON response.
-	if err := app.jsonResponse(w, http.StatusOK, post); err != nil {
-		log.Printf("failed to write response: %v", err)
+	logger.Infow(
+		"post updated successfully",
+		"previous_version", previousVersion,
+		"current_version", post.Version,
+		"db_duration_ms", float64(time.Since(start))/float64(time.Millisecond),
+	)
+
+	// Step 9: Return response.
+	if err := app.jsonResponse(
+		w, http.StatusOK, post,
+	); err != nil {
+		logger.Errorw(
+			"failed to write response",
+			"error", err,
+		)
 	}
 }

@@ -1,0 +1,15 @@
+# Environment variables and secrets
+.envrc
+.env
+.env.local
+.env.*.local
+
+# Build artifacts
+bin/
+tmp/
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
