@@ -1,15 +1,15 @@
-# Environment variables and secrets
-.envrc
-.env
-.env.local
-.env.*.local
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
 
-# Build artifacts
+# Backend
 bin/
 tmp/
+.envrc
+.env
 
-# macOS
+# System
 .DS_Store
-
-# Logs
 *.log
