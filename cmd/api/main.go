@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"log"
+	"strings"
 
 	"go-practice-social/internal/db"
 	"go-practice-social/internal/env"
@@ -52,6 +54,17 @@ func run() error {
 				"MAIL_FROM_NAME", "Go Practice Social",
 			),
 		},
+		basicAuth: basicAuthConfig{
+			username: env.GetString("BASIC_AUTH_USERNAME", ""),
+			password: env.GetString("BASIC_AUTH_PASSWORD", ""),
+		},
+	}
+
+	if cfg.basicAuth.username == "" ||
+		cfg.basicAuth.password == "" ||
+		strings.Contains(cfg.basicAuth.username, ":") {
+
+		return errors.New("invalid basic authentication configuration")
 	}
 
 	// Step 2: Initialize structured logger.

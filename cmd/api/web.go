@@ -6,7 +6,7 @@ import (
 )
 
 //go:embed web/activate.html
-var activationPage []byte
+var activationHTML []byte
 
 func (app *application) activationPageHandler(
 	w http.ResponseWriter,
@@ -21,5 +21,5 @@ func (app *application) activationPageHandler(
 
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = w.Write(activationPage)
+	_, _ = w.Write(activationHTML)
 }

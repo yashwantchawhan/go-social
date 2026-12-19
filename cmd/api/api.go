@@ -23,10 +23,11 @@ type application struct {
 }
 
 type config struct {
-	addr string
-	db   dbConfig
-	env  string
-	mail mailConfig
+	addr      string
+	db        dbConfig
+	env       string
+	mail      mailConfig
+	basicAuth basicAuthConfig
 }
 
 type mailConfig struct {
@@ -40,6 +41,11 @@ type dbConfig struct {
 	maxOpenConns int
 	maxIdleCons  int
 	maxIdleTime  string
+}
+
+type basicAuthConfig struct {
+	username string
+	password string
 }
 
 type UpdatePostPayload struct {
@@ -64,7 +70,8 @@ func (app *application) mount() *chi.Mux {
 	r.Get("/activate", app.activationPageHandler)
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Get("/health", app.healthCheckHandler)
+		r.With(app.basicAuthMiddleware).
+			Get("/health", app.healthCheckHandler)
 
 		r.Route("/posts", func(r chi.Router) {
 			r.Post("/", app.createPostHandler)
