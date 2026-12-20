@@ -29,14 +29,15 @@ The Vite development proxy forwards `/v1/*` requests from the browser to `GO_API
 
 ## API integration
 
-The API wrapper is in `src/api.ts`. It unwraps the backend's `{"data": ...}` envelope, recognizes `{"error":"..."}`, and handles empty 204 responses. Login uses a Bearer token in memory (a reload signs out); credentials and tokens are not logged or persisted by this frontend.
+The API wrapper is in `src/api.ts`. It unwraps the backend's `{"data": ...}` envelope, recognizes `{"error":"..."}`, and handles empty 204 responses. Login sends the email and password to Go, then calls GET /v1/users/me with the returned Bearer token. Only an active profile from that protected endpoint opens the feed. The token is kept in memory (a reload signs out); credentials and tokens are not logged or persisted by this frontend. A 401 from a request carrying the current token signs the user out.
 
 | Action | HTTP contract |
 | --- | --- |
 | Register | POST /v1/auth/register — username, email, password |
 | Activate | POST /v1/auth/activate — token |
 | Login | POST /v1/auth/login — email, password (configurable) |
-| Get current profile | GET /v1/users/{userID} |
+| Get current profile | GET /v1/users/me — Authorization: Bearer <token> |
+| Look up another profile | GET /v1/users/{userID} |
 | Personalized feed | GET /v1/users/{userID}/feed?limit=10&offset=0&sort=desc |
 | Feed filtering | search, title, content, tags (CSV), since, until (RFC3339) |
 | Create post | POST /v1/posts/ — title, content, tags |
@@ -47,23 +48,23 @@ The API wrapper is in `src/api.ts`. It unwraps the backend's `{"data": ...}` env
 | Follow | PUT /v1/users/{targetID}/follow — {"user_id": currentUserID} |
 | Unfollow | PUT /v1/users/{targetID}/unfollow — {"user_id": currentUserID} |
 
-### Login contract — verify with Swagger
+### Login contract — confirmed from Postman
 
-The previous Go examples did not include your final login handler. The default is `/v1/auth/login`; if your implementation uses `/v1/auth/token`, update `VITE_LOGIN_PATH` in `.env.local`, then restart Vite.
-
-Supported login response examples:
+The Go login response has the following structure (synthetic example):
 
 ```json
-{"data":{"token":"<JWT>","user":{"id":1,"username":"yashwant"}}}
+{"data":{"token":"<JWT>","token_type":"Bearer","user":{"id":119,"username":"test_user","is_active":true}}}
 ```
+
+The client intentionally does not rely on the user included in the login response. It sends `Authorization: Bearer <JWT>` to `GET /v1/users/me` and expects:
 
 ```json
-{"data":{"access_token":"<JWT>","user_id":1}}
+{"data":{"id":119,"username":"test_user","email":"test@example.test","is_active":true}}
 ```
 
-A token string in the `data` envelope is also supported if the JWT has a numeric `sub`, `user_id`, `userID`, or `id` claim, or if the configured `VITE_ME_PATH` returns a user profile. Reading a JWT subject here is only for choosing the profile path; the Go backend must verify the token. If your response structure differs, only the login adapter in `src/api.ts` needs to change.
+If either request fails, or the profile is inactive or malformed, the sign-in form remains visible. The earlier optional unauthenticated development-user mode has been removed. The default routes match the Go API in Postman and can be configured in `.env.local` if they change. Restart Vite after any environment configuration change.
 
-If login is not yet available, enable `VITE_ALLOW_DEV_USER=true` in `.env.local` to browse a local unprotected API by a test user ID. This is deliberately labeled unauthenticated and is disabled in production builds.
+To integrate an update without replacing your local setup: back up your frontend changes, copy the updated `src/api.ts`, `src/types.ts`, `src/Auth.tsx`, and `src/App.tsx` into your existing frontend. Keep your local `.env.local` and ensure `GO_API_TARGET=http://localhost:3000`. The included Vite proxy must forward `/v1` to your Go backend. If your project still contains the Vite starter, use the entire frontend directory instead. Run `npm ci`, then `npm run dev`.
 
 ### Activation email
 
@@ -107,7 +108,7 @@ npm test
 npm run build
 ```
 
-The included API unit tests verify query serialization, token response normalization, request headers and payloads, 204 responses and errors. To test in isolation from PostgreSQL, run the **test-only** fixture in a terminal:
+The included API unit tests verify query serialization, the two-step login flow, rejected credentials, rejected tokens and inactive profiles, request headers and payloads, 204 responses and errors. To test in isolation from PostgreSQL, run the **test-only** fixture in a terminal:
 
 ```sh
 node tests/mock-api.mjs
@@ -119,7 +120,7 @@ Then in another terminal:
 GO_API_TARGET=http://127.0.0.1:3199 npm run dev
 ```
 
-The fixture accepts fake login credentials and returns synthetic records. Never expose it publicly or submit real passwords. The normal app uses your Go server by default.
+The fixture accepts only the synthetic credentials used in the tests and returns synthetic records. It requires the test Bearer token on protected routes. Never expose it publicly or submit real passwords. The normal app uses your Go server by default.
 
 
 ### Optional browser smoke test
@@ -134,4 +135,4 @@ python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-The test performs mock-only registration, login, activation, search, comments, follow/unfollow, post CRUD, sign-out, and a narrow-screen overflow check. Restart the fixture before repeating tests. Never run this against a real database or production API. The environment used for delivery passed these browser flows with a headless Chromium binary and the supplied mock API.
+The test performs mock-only registration, rejected login, successful login plus authenticated /me, activation, search, comments, follow/unfollow, post CRUD, sign-out, rejected-session sign-out, and a narrow-screen overflow check. Restart the fixture before repeating tests. Never run this against a real database or production API. For this authentication update, the TypeScript build and all six API tests passed, as did real HTTP calls through the Vite proxy to the isolated fixture (successful login, /me and feed; rejection of wrong credentials, missing token and invalid token). The updated full browser smoke test could not run because a working Chromium binary was unavailable. End-to-end testing against your Go/PostgreSQL instance still needs to be done on your Mac.

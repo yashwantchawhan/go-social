@@ -5,23 +5,20 @@ import type { Session } from './types'
 export function Brand() {
   return <div className="brand"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span>go<span className="brand-accent">social.</span></span></div>
 }
-const devEnabled = import.meta.env.VITE_ALLOW_DEV_USER === 'true' && import.meta.env.DEV
-
-export function Auth({onLogin}: {onLogin:(session:Session)=>void}) {
+export function Auth({onLogin,initialNotice=''}: {onLogin:(session:Session)=>void;initialNotice?:string}) {
   const [mode,setMode] = useState<'login'|'register'>('login')
   const [username,setUsername] = useState('')
   const [email,setEmail] = useState('')
   const [password,setPassword] = useState('')
   const [showPassword,setShowPassword] = useState(false)
   const [busy,setBusy] = useState(false)
-  const [notice,setNotice] = useState('')
+  const [notice,setNotice] = useState(initialNotice)
   const [error,setError] = useState('')
-  const [devId,setDevId] = useState('1')
   function switchMode(next:typeof mode) {
     setMode(next);setError('');setNotice('');setPassword('')
   }
   async function submit(e:FormEvent) {
-    e.preventDefault();setError('');setNotice('')
+    e.preventDefault();if(busy)return;setError('');setNotice('')
     if (mode === 'register' && (username.trim().length < 3 || Array.from(password).length < 15 || new TextEncoder().encode(password).length > 72)) {
       setError('Use a username of at least 3 characters and a password of at least 15 characters (maximum 72 bytes).');return
     }
@@ -31,16 +28,11 @@ export function Auth({onLogin}: {onLogin:(session:Session)=>void}) {
         const user=await api.register({username:username.trim(),email:email.trim().toLowerCase(),password})
         setMode('login');setPassword('')
         setNotice(user?.is_active ? 'Account created. You can sign in now.' : 'Account created! Check your email for the activation link before signing in.')
-      } else onLogin(await api.login(email.trim().toLowerCase(),password))
-    } catch (err) {setError(errorMessage(err))}
-    finally {setBusy(false)}
-  }
-  async function enterDev(e:FormEvent) {
-    e.preventDefault();setError('');setBusy(true)
-    try {
-      const id=Number(devId)
-      if (!Number.isSafeInteger(id)||id<1) throw new Error('Enter a valid positive user ID.')
-      onLogin({user:await api.profile(id),development:true})
+      } else {
+        const session=await api.login(email.trim().toLowerCase(),password)
+        setPassword('')
+        onLogin(session)
+      }
     } catch (err) {setError(errorMessage(err))}
     finally {setBusy(false)}
   }
@@ -78,7 +70,6 @@ export function Auth({onLogin}: {onLogin:(session:Session)=>void}) {
           </label>
           <button className="primary wide" disabled={busy}>{busy?'Please wait…':mode==='login'?'Sign in':'Create account'} <span aria-hidden="true">→</span></button>
         </form>
-        {devEnabled&&<details className="dev-panel"><summary>Local development access (no authentication)</summary><p>Only for testing an unprotected API. Do not enable in production.</p><form className="inline-form" onSubmit={enterDev}><label>User ID<input type="number" min="1" required value={devId} onChange={e=>setDevId(e.target.value)}/></label><button className="secondary" disabled={busy}>Open feed</button></form></details>}
       </div>
       <footer>Go Social <span>·</span> Built for learning and sharing.</footer>
     </section>

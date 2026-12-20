@@ -14,9 +14,16 @@ const server=http.createServer(async(req,res)=>{
   const data=body?JSON.parse(body):{}
   function send(status,payload){res.writeHead(status,{'Content-Type':'application/json'});res.end(payload===undefined?'':JSON.stringify(payload))}
   function ok(data,status=200){send(status,{data})}
-  if(path==='/v1/auth/login'&&req.method==='POST')return ok({token:'mock-token',user:users[0]})
+  if(path==='/v1/auth/login'&&req.method==='POST'){
+    if(data.email!=='yashwant@example.test'||data.password!=='StrongPassword123!')return send(401,{error:'invalid credentials'})
+    return ok({token:'mock-token',token_type:'Bearer',user:users[0]})
+  }
+  if(path==='/v1/users/me'&&req.method==='GET'){
+    return req.headers.authorization==='Bearer mock-token'?ok(users[0]):send(401,{error:'invalid or missing credentials'})
+  }
   if(path==='/v1/auth/register'&&req.method==='POST')return ok({id:4,username:data.username,email:data.email,is_active:false},201)
   if(path==='/v1/auth/activate'&&req.method==='POST')return send(204)
+  if(req.headers.authorization!=='Bearer mock-token')return send(401,{error:'invalid or missing credentials'})
   const user=path.match(/^\/v1\/users\/(\d+)(?:\/(feed|follow|unfollow))?$/)
   if(user){
     const u=users.find(x=>x.id===Number(user[1]));if(!u)return send(404,{error:'resource not found'})

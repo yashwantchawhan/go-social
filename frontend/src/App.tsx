@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Auth,Activation,Brand} from './Auth'
-import {api,errorMessage,feedDefaults} from './api'
+import {api,errorMessage,feedDefaults,onUnauthorized} from './api'
 import {Avatar,PostCard,PostForm,formatDate} from './Posts'
 import type {FeedQuery,Post,Session,User} from './types'
 
@@ -116,7 +116,6 @@ function Social({session,onLogout}:{session:Session;onLogout:()=>void}){
     <div className="sidebar-bottom"><div className="current-user"><Avatar name={session.user.username} id={session.user.id}/><span><strong>{session.user.username}</strong><small>User #{session.user.id}</small></span></div><button className="secondary wide" onClick={onLogout}>Sign out</button></div></aside>
     <div className="main-layout">
       <main className="main-content">
-        {session.development&&<div className="notice warning">Local development mode — no real authentication. Earlier Go handlers may write posts/comments as user #1.</div>}
         {view==='feed'&&<>
           <header className="page-heading"><div><h1>Home feed<span className="heading-period">.</span></h1><p>See what's new from your community.</p></div><button onClick={refresh} className="secondary" disabled={loading}>↻ Refresh</button></header>
           <div className="panel compose-panel"><div className="compose-heading"><Avatar name={session.user.username} id={session.user.id}/><div><h2>Share something</h2><p className="muted">Start a conversation.</p></div></div>
@@ -143,6 +142,17 @@ function Social({session,onLogout}:{session:Session;onLogout:()=>void}){
 }
 export function App(){
   const [session,setSession]=useState<Session|null>(null)
+  const [authNotice,setAuthNotice]=useState('')
+  useEffect(()=>{
+    if(!session)return
+    return onUnauthorized(token=>{
+      if(token!==session.token)return
+      setAuthNotice('Your session is no longer valid. Please sign in again.')
+      setSession(current=>current?.token===token?null:current)
+    })
+  },[session])
   if(location.pathname==='/activate')return <Activation/>
-  return session?<Social key={session.user.id} session={session} onLogout={()=>setSession(null)}/>:<Auth onLogin={setSession}/>
+  return session
+    ? <Social key={session.user.id} session={session} onLogout={()=>{setAuthNotice('');setSession(null)}}/>
+    : <Auth initialNotice={authNotice} onLogin={next=>{setAuthNotice('');setSession(next)}}/>
 }

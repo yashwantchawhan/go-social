@@ -13,6 +13,13 @@ const env = import.meta.env ?? {}
 const loginPath = env.VITE_LOGIN_PATH || '/v1/auth/login'
 const mePath = env.VITE_ME_PATH || '/v1/users/me'
 
+// Only notify the UI when a request that carried a token was rejected.
+const unauthorizedListeners = new Set<(token: string) => void>()
+export function onUnauthorized(listener: (token: string) => void) {
+  unauthorizedListeners.add(listener)
+  return () => { unauthorizedListeners.delete(listener) }
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, token, signal } = options
   const headers = new Headers({ Accept: 'application/json' })
@@ -31,6 +38,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   try { payload = raw ? JSON.parse(raw) : undefined }
   catch { payload = undefined }
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      for (const listener of unauthorizedListeners) listener(token)
+    }
     const detail = payload?.error ?? payload?.message
     throw new ApiError(response.status,
       typeof detail === 'string' ? detail : response.status === 401 ? 'Invalid credentials or expired session.' :
@@ -50,29 +60,30 @@ export function serializeFeedQuery(q: FeedQuery) {
   return params.toString()
 }
 
-function positiveId(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : value
-  return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined
-}
-function tokenUserId(token: string): number | undefined {
-  // Unverified JWT payload is used only to choose a profile URL, never for authorization.
-  try {
-    const part = token.split('.')[1]
-    if (!part) return
-    const claims = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')))
-    return positiveId(claims.sub ?? claims.user_id ?? claims.userID ?? claims.id)
-  } catch { return undefined }
-}
-export function normalizeLogin(payload: any): {token: string; user?: User; id?: number} {
-  const token = typeof payload === 'string' ? payload :
-    payload?.access_token ?? payload?.accessToken ?? payload?.token ?? payload?.jwt
-  if (typeof token !== 'string' || !token) {
-    throw new Error('Login response must include a token. Check the backend response contract.')
+export function normalizeLogin(payload: unknown): {token: string} {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Login response must include a token.')
   }
-  const rawUser = payload?.user
-  const id = positiveId(rawUser?.id ?? payload?.user_id ?? payload?.id) ?? tokenUserId(token)
-  const user = rawUser && id && typeof rawUser.username === 'string' ? { ...rawUser, id } as User : undefined
-  return {token, user, id}
+  const data = payload as { token?: unknown; token_type?: unknown }
+  if (typeof data.token !== 'string' || !data.token.trim() || /\s/.test(data.token)) {
+    throw new Error('Login response must include a valid token.')
+  }
+  if (data.token_type !== undefined &&
+      (typeof data.token_type !== 'string' || data.token_type.toLowerCase() !== 'bearer')) {
+    throw new Error('Unsupported login token type.')
+  }
+  return {token: data.token}
+}
+
+async function getCurrentUser(token: string): Promise<User> {
+  const user = await request<User>(mePath, {token})
+  // The identity comes from the authenticated Go endpoint, not a client-decoded JWT.
+  if (!user || !Number.isSafeInteger(user.id) || user.id <= 0 ||
+      typeof user.username !== 'string' || !user.username.trim() ||
+      user.is_active !== true) {
+    throw new Error('The API did not return an active user profile.')
+  }
+  return user
 }
 
 export const api = {
@@ -88,11 +99,12 @@ export const api = {
       }
       throw error
     }
-    const result = normalizeLogin(payload)
-    const user = result.user ?? await request<User>(result.id ? `/v1/users/${result.id}` : mePath, {token:result.token})
-    if (!positiveId(user?.id) || !user.username) throw new Error('Login succeeded but the user profile was not returned.')
-    return {user,token:result.token}
+    const {token} = normalizeLogin(payload)
+    // Complete the sign-in only after the backend authenticates GET /users/me.
+    const user = await getCurrentUser(token)
+    return {user,token}
   },
+  me: getCurrentUser,
   profile: (id: number, token?: string, signal?: AbortSignal) => request<User>(`/v1/users/${id}`, {token,signal}),
   feed: (id: number, q: FeedQuery, token?: string, signal?: AbortSignal) =>
     request<Post[]>(`/v1/users/${id}/feed?${serializeFeedQuery(q)}`, {token,signal}),

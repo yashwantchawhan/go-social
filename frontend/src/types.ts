@@ -39,4 +39,4 @@ export interface FeedQuery {
 }
 export interface PostPayload { title: string; content: string; tags: string[] }
 export interface RegistrationPayload { username: string; email: string; password: string }
-export interface Session { user: User; token?: string; development?: boolean }
+export interface Session { user: User; token: string }
