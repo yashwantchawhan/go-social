@@ -1,111 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="referrer" content="no-referrer">
-    <title>Activate Account</title>
-</head>
+<html>
 <body>
-    <h1>Go Practice Social</h1>
-    <p>Verify your email address.</p>
+    <h2>Go Practice Social</h2>
 
-    <button id="activate">Activate My Account</button>
-    <p id="message"></p>
+    <p>Welcome! Please verify your email address.</p>
 
-    <script>
-        const token = new URLSearchParams(
-            window.location.search
-        ).get("token");
+    <a href="{{.ActivationURL}}"
+       style="display:inline-block;
+              padding:12px 24px;
+              background-color:#146854;
+              color:#ffffff;
+              text-decoration:none;
+              border-radius:8px;">
+        Activate My Account
+    </a>
 
-        history.replaceState({}, "", location.pathname);
+    <p>This link expires in 24 hours.</p>
 
-        const button = document.getElementById("activate");
-        const message = document.getElementById("message");
-
-        button.disabled = !token;
-
-        if (!token) {
-            message.textContent = "Missing activation token.";
-        }
-
-        button.onclick = async () => {
-            button.disabled = true;
-
-            try {
-                const response = await fetch("/v1/auth/activate", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ token })
-                });
-
-                if (response.status === 204) {
-                    message.textContent = "Account activated successfully!";
-                } else {
-                    message.textContent = "Activation failed.";
-                    button.disabled = false;
-                }
-            } catch {
-                message.textContent = "Unable to connect to server.";
-                button.disabled = false;
-            }
-        };
-    </script>
-</body>
-</html><!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="referrer" content="no-referrer">
-    <title>Activate Account</title>
-</head>
-<body>
-    <h1>Go Practice Social</h1>
-    <p>Verify your email address.</p>
-
-    <button id="activate">Activate My Account</button>
-    <p id="message"></p>
-
-    <script>
-        const token_webhtml = new URLSearchParams(
-            window.location.search
-        ).get("token");
-
-        history.replaceState({}, "", location.pathname);
-
-        const button = document.getElementById("activate");
-        const message_webhtml = document.getElementById("message");
-
-        button.disabled = !token_webhtml;
-
-        if (!token_webhtml) {
-            message.textContent = "Missing activation token.";
-        }
-
-        button.onclick = async () => {
-            button.disabled = true;
-
-            try {
-                const response = await fetch("/v1/auth/activate", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ token_webhtml })
-                });
-
-                if (response.status === 204) {
-                    message_webhtml.textContent = "Account activated successfully!";
-                } else {
-                    message_webhtml.textContent = "Activation failed.";
-                    button.disabled = false;
-                }
-            } catch {
-                message_webhtml.textContent = "Unable to connect to server.";
-                button.disabled = false;
-            }
-        };
-    </script>
+    <p>If you did not register, ignore this email.</p>
 </body>
 </html>

@@ -95,6 +95,12 @@ func (app *application) followUserHandler(
 
 	var payload FollowUserPayload
 
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return
+	}
+
 	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
@@ -107,9 +113,11 @@ func (app *application) followUserHandler(
 		return
 	}
 
-	if payload.UserID == user.ID {
-		app.badRequestResponse(
-			w, r, errors.New("cannot follow yourself"),
+	if payload.UserID != actor.ID {
+		writeJSONError(
+			w,
+			http.StatusForbidden,
+			"cannot perform this action for another user",
 		)
 		return
 	}
@@ -127,7 +135,7 @@ func (app *application) followUserHandler(
 
 	err := app.store.Followers.Follow(
 		r.Context(),
-		payload.UserID,
+		actor.ID,
 		user.ID,
 	)
 
@@ -177,6 +185,12 @@ func (app *application) unfollowUserHandler(
 
 	var payload FollowUserPayload
 
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return
+	}
+
 	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
@@ -189,9 +203,11 @@ func (app *application) unfollowUserHandler(
 		return
 	}
 
-	if payload.UserID == user.ID {
-		app.badRequestResponse(
-			w, r, errors.New("cannot unfollow yourself"),
+	if payload.UserID != actor.ID {
+		writeJSONError(
+			w,
+			http.StatusForbidden,
+			"cannot perform this action for another user",
 		)
 		return
 	}
@@ -209,7 +225,7 @@ func (app *application) unfollowUserHandler(
 
 	err := app.store.Followers.Unfollow(
 		r.Context(),
-		payload.UserID,
+		actor.ID,
 		user.ID,
 	)
 

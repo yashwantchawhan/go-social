@@ -53,6 +53,12 @@ func (app *application) createPostHandler(
 
 	var payload CreatePostPayload
 
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return
+	}
+
 	// Step 1: Decode JSON.
 	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
@@ -85,7 +91,7 @@ func (app *application) createPostHandler(
 		Tags:    payload.Tags,
 
 		// TODO: Replace after authentication.
-		UserID: 1,
+		UserID: actor.ID,
 	}
 
 	logger.Debugw(
@@ -237,6 +243,17 @@ func (app *application) deletePostHandler(
 
 	start := time.Now()
 
+	_, ok := app.loadAuthorizedPost(
+		w,
+		r,
+		id,
+		true,
+	)
+
+	if !ok {
+		return
+	}
+
 	if err := app.store.Posts.Delete(
 		r.Context(), id,
 	); err != nil {
@@ -346,17 +363,15 @@ func (app *application) updatePostHandler(
 	ctx := r.Context()
 	start := time.Now()
 
-	// Step 6: Fetch existing post.
-	post, err := app.store.Posts.GetByID(ctx, id)
+	// Step 6: Fetch and authorize the existing post.
+	post, ok := app.loadAuthorizedPost(
+		w,
+		r,
+		id,
+		false,
+	)
 
-	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			app.notFoundResponse(w, r, err)
-
-		default:
-			app.internalServerError(w, r, err)
-		}
+	if !ok {
 		return
 	}
 
@@ -406,4 +421,52 @@ func (app *application) updatePostHandler(
 			"error", err,
 		)
 	}
+}
+
+func (app *application) loadAuthorizedPost(
+	w http.ResponseWriter,
+	r *http.Request,
+	postID int64,
+	allowModeration bool,
+) (*store.Post, bool) {
+
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return nil, false
+	}
+
+	post, err := app.store.Posts.GetByID(
+		r.Context(),
+		postID,
+	)
+
+	if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			app.notFoundResponse(w, r, err)
+
+		default:
+			app.internalServerError(w, r, err)
+		}
+
+		return nil, false
+	}
+
+	isOwner := post.UserID == actor.ID
+
+	canModerate := allowModeration &&
+		actor.Role.HasAtLeast(store.RoleModeratorLevel)
+
+	if !isOwner && !canModerate {
+		writeJSONError(
+			w,
+			http.StatusForbidden,
+			"you are not allowed to modify this post",
+		)
+
+		return nil, false
+	}
+
+	return post, true
 }

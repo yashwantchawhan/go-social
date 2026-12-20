@@ -29,6 +29,7 @@ type User struct {
 	Password  password `json:"-"`
 	IsActive  bool     `json:"is_active"`
 	CreatedAt string   `json:"created_at"`
+	Role      Role     `json:"-"`
 }
 
 type UserStore struct {
@@ -67,10 +68,20 @@ func (s *UserStore) GetByID(
 	defer cancel()
 
 	query := `
-	SELECT id, username, email, is_active, created_at
-	FROM users
-	WHERE id = $1
-`
+		SELECT
+			u.id,
+			u.username,
+			u.email,
+			u.created_at,
+			u.is_active,
+			r.id,
+			r.name,
+			r.level
+		FROM users u
+		INNER JOIN roles r
+			ON u.role_id = r.id
+		WHERE u.id = $1
+	`
 
 	var user User
 
@@ -82,8 +93,11 @@ func (s *UserStore) GetByID(
 		&user.ID,
 		&user.Username,
 		&user.Email,
-		&user.IsActive,
 		&user.CreatedAt,
+		&user.IsActive,
+		&user.Role.ID,
+		&user.Role.Name,
+		&user.Role.Level,
 	)
 
 	if err != nil {
@@ -92,6 +106,7 @@ func (s *UserStore) GetByID(
 
 	return &user, nil
 }
+
 func (s *UserStore) create(
 	ctx context.Context,
 	tx *sql.Tx,

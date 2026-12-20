@@ -77,6 +77,9 @@ func (app *application) mount() *chi.Mux {
 			Get("/health", app.healthCheckHandler)
 
 		r.Route("/posts", func(r chi.Router) {
+			r.Use(app.jwtAuthMiddleware)
+			r.Use(app.requireRole(store.RoleUserLevel))
+
 			r.Post("/", app.createPostHandler)
 
 			r.Route("/{postID}", func(r chi.Router) {
@@ -84,18 +87,16 @@ func (app *application) mount() *chi.Mux {
 				r.Delete("/", app.deletePostHandler)
 				r.Patch("/", app.updatePostHandler)
 				r.Post("/comments", app.createCommentHandler)
-
 			})
 		})
 
 		r.Route("/users", func(r chi.Router) {
+			r.Use(app.jwtAuthMiddleware)
+			r.Use(app.requireRole(store.RoleUserLevel))
 
-			// New JWT-protected endpoint.
-			r.With(app.jwtAuthMiddleware).
-				Get("/me", app.getMeHandler)
+			r.Get("/me", app.getMeHandler)
 
 			r.Route("/{userID}", func(r chi.Router) {
-
 				r.Use(app.usersContextMiddleware)
 
 				r.Get("/", app.getUserHandler)

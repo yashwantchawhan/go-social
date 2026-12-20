@@ -35,6 +35,12 @@ func (app *application) createCommentHandler(
 	// Step 2: Decode request payload.
 	var payload CreateCommentPayload
 
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return
+	}
+
 	if err := readJSON(w, r, &payload); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
@@ -70,7 +76,7 @@ func (app *application) createCommentHandler(
 		Content: payload.Content,
 
 		// TODO: Replace after authentication.
-		UserID: 1,
+		UserID: actor.ID,
 	}
 
 	// Step 7: Save comment to database.

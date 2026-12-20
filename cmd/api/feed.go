@@ -57,6 +57,21 @@ func (app *application) getUserFeedHandler(
 		return
 	}
 
+	actor, ok := requireAuthenticatedActor(w, r)
+
+	if !ok {
+		return
+	}
+
+	if user.ID != actor.ID {
+		writeJSONError(
+			w,
+			http.StatusForbidden,
+			"you cannot access another user's feed",
+		)
+		return
+	}
+
 	// Step 3: Create a request-scoped logger.
 	logger := app.logger.With(
 		"request_id", middleware.GetReqID(r.Context()),
@@ -82,7 +97,7 @@ func (app *application) getUserFeedHandler(
 	// Step 5: Fetch filtered feed.
 	feed, err := app.store.Posts.GetUserFeed(
 		r.Context(),
-		user.ID,
+		actor.ID,
 		fq,
 	)
 

@@ -392,3 +392,27 @@ func (app *application) loginUserHandler(
 		)
 	}
 }
+
+func requireAuthenticatedActor(
+	w http.ResponseWriter,
+	r *http.Request,
+) (*store.User, bool) {
+
+	actor, ok := getAuthenticatedUser(r.Context())
+
+	if !ok || !actor.IsActive {
+		writeJWTUnauthorized(w, false)
+		return nil, false
+	}
+
+	if !actor.Role.HasAtLeast(store.RoleUserLevel) {
+		writeJSONError(
+			w,
+			http.StatusForbidden,
+			"insufficient permissions",
+		)
+		return nil, false
+	}
+
+	return actor, true
+}
